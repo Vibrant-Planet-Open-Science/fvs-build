@@ -11,10 +11,8 @@ The workflows are **source-agnostic**: callers supply a source repository and re
 | `.github/workflows/build-native-linux.yml` | Native Linux binaries (x86_64 or aarch64) + provenance + SBOM | `workflow_call` |
 | `.github/workflows/build-native-macos.yml` | Native macOS arm64 (Homebrew GCC) binaries + provenance + SBOM | `workflow_call` |
 | `.github/workflows/build-native-windows.yml` | Native Windows x86_64 (MSYS2 UCRT64) binaries + provenance + SBOM | `workflow_call` |
-| `.github/workflows/build-container-linux.yml` | Multi-arch Linux runtime image packaging the native binaries | `workflow_call` |
 | `.github/workflows/build-container-fvs-workspace.yml` | Binder-ready FVS workspace image: the FVSOnLocal (`fvsOL`) GUI, the native executables, and the `rFVS` (R) and `fvs2py` (Python) packages, which load FVS through the `FVS<v>.so` set, in JupyterLab | `workflow_call` |
 | `.github/workflows/dispatch-native.yml` | Manual driver for one native workflow, chosen by `platform` | `workflow_dispatch` |
-| `.github/workflows/dispatch-container-linux.yml` | Manual driver: native Linux + runtime image | `workflow_dispatch` |
 | `.github/workflows/dispatch-container-fvs-workspace.yml` | Manual driver: native Linux + workspace image | `workflow_dispatch` |
 
 ## Native bundles (Linux, Windows, macOS)
@@ -73,7 +71,7 @@ Builds the requested variants and uploads one bundle. `arch` picks the runner; t
 
 | Output | Description |
 | --- | --- |
-| `artifact_name` | `fvs-native-linux-<arch>-<run_id>`; `build-container-linux.yml` takes it as input. |
+| `artifact_name` | `fvs-native-linux-<arch>-<run_id>`; `build-container-fvs-workspace.yml` takes it as input. |
 
 ### Bundle layout
 
@@ -125,95 +123,6 @@ Pin `fvs-build` to a tag or SHA for reproducible pipelines. The workflow request
 
 To run it by hand: `gh workflow run dispatch-native.yml -f platform=linux-x86_64 -f source_ref=2027.1.1` (`platform` is `linux-x86_64`, `linux-aarch64`, `macos` or `windows`).
 
-## `build-container-linux.yml`
-
-Packages `build-native-linux.yml` bundles into a runtime-only Ubuntu 24.04 image with `libgfortran5`, and optionally pushes it. It does not recompile FVS; binaries are smoke-tested on the native runner, not in the image.
-
-### Inputs
-
-| Input | Type | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `artifact_name` | string | yes | — | x86_64 bundle from a `build-native-linux.yml` job in the same run. |
-| `artifact_name_arm64` | string | no | `""` | aarch64 bundle; when set, the image is also built for linux/arm64. |
-| `image_name` | string | yes | — | Image name without tag (e.g. `ghcr.io/vibrant-planet-open-science/usfs-fvs`). |
-| `image_tag` | string | yes | — | Primary tag, typically the FVS source ref (e.g. `2027.1.1`). |
-| `image_extra_tags` | string | no | `""` | Comma-separated extra tags (e.g. `latest`). |
-| `runtime_base` | string | no | `ubuntu:24.04` | Runtime base image. |
-| `runner_image` | string | no | `ubuntu-24.04` | Runner for the amd64 leg and the manifest job; the arm64 leg runs on `ubuntu-24.04-arm`. |
-| `push` | boolean | no | `false` | Push after the build succeeds. |
-
-### Outputs
-
-| Output | Description |
-| --- | --- |
-| `image_ref` | `<image_name>:<image_tag>`. |
-| `image_digest` | Digest of the multi-arch manifest list; empty when `push: false`. |
-
-The workflow fails if a bundle's `arch` does not match its leg (`x86_64` ↔ `amd64`, `aarch64` ↔ `arm64`). It also uploads an SPDX SBOM of each built image as `container-sbom-<arch>-<run_id>`.
-
-### Multi-arch images
-
-Each tag points at a manifest list, so `docker pull <image_name>:<tag>` picks the host's arch (`--platform linux/arm64` to choose). There are no per-arch tags. The per-arch images appear in GHCR as **untagged** versions: **do not delete them**, by hand or by a retention policy that prunes untagged versions, or every tag breaks.
-
-### Image contents and usage
-
-| Path | Content |
-| --- | --- |
-| `/usr/local/bin/FVS<v>` | executable, on `PATH` |
-| `/usr/local/lib/FVS<v>.so` | shared library |
-| `/usr/share/fvs-build/manifest.json` | the bundle's provenance manifest |
-| `/usr/share/fvs-build/sbom-binaries.spdx.json` | the bundle's binary SBOM |
-
-No `ENTRYPOINT`; `WORKDIR` is `/data`:
-
-```bash
-docker run --rm -v "$PWD:/data" <image_ref> FVSak --keywordfile=mykey.key
-```
-
-### OCI labels
-
-Standard labels: `source` (fvs-build repo URL), `revision` (fvs-build SHA), `version` (FVS source ref), `created`, `title` (`usfs-fvs`), `description`, `licenses` (`MIT AND CC0-1.0 AND blessing AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later`: FVS and NVEL, SQLite, the GCC runtime linked into the executables, and fvs-build; Ubuntu's packages are in the image SBOM), `documentation` (this file at the build's ref).
-
-`org.vibrantplanet.fvs.*` labels: `source-repo`, `source-ref`, `source-sha`, `fvs-build-repo`, `fvs-build-ref`, `fvs-build-sha`, `variants`, `gfortran-version`, `meson-version`. Inspect with `docker inspect <image_ref> | jq '.[0].Config.Labels'`.
-
-### Composing native + container
-
-```yaml
-permissions:
-  contents: read
-  packages: write
-
-jobs:
-  native:
-    uses: Vibrant-Planet-Open-Science/fvs-build/.github/workflows/build-native-linux.yml@v0.9.0  # x-release-please-version
-    with:
-      source_repo: USDAForestService/ForestVegetationSimulator
-      source_ref: 2027.1.1
-
-  native-arm64:
-    uses: Vibrant-Planet-Open-Science/fvs-build/.github/workflows/build-native-linux.yml@v0.9.0  # x-release-please-version
-    with:
-      source_repo: USDAForestService/ForestVegetationSimulator
-      source_ref: 2027.1.1
-      arch: aarch64
-
-  container:
-    needs: [native, native-arm64]
-    uses: Vibrant-Planet-Open-Science/fvs-build/.github/workflows/build-container-linux.yml@v0.9.0  # x-release-please-version
-    with:
-      artifact_name: ${{ needs.native.outputs.artifact_name }}
-      artifact_name_arm64: ${{ needs.native-arm64.outputs.artifact_name }}
-      image_name: ghcr.io/your-org/usfs-fvs
-      image_tag: 2027.1.1
-      image_extra_tags: latest
-      push: true
-    secrets: inherit
-```
-
-Pushing to GHCR uses `GITHUB_TOKEN`; the caller must grant `packages: write`. For other registries the caller handles login. Drop `native-arm64` and `artifact_name_arm64` for an amd64-only image.
-
-To run it by hand: `gh workflow run dispatch-container-linux.yml -f source_repo=USDAForestService/ForestVegetationSimulator -f source_ref=2027.1.1 -f image_tag=2027.1.1 -f push=false` (`-f arm64=false` for amd64 only).
-
 ## `build-container-fvs-workspace.yml`
 
 Builds the Binder-ready FVS workspace image and optionally pushes it. It reuses the executables and `FVS<v>.so` set from `build-native-linux.yml` bundles. For notebooks it adds Python and R kernels with `fvs2py` and `rFVS`, the packages that load FVS through those shared libraries. It builds `rFVS` and the `fvsOL` GUI from `ForestVegetationSimulator-Interface` on `rocker/r2u:noble`, with Jupyter and `jupyter-server-proxy` serving the app at `/fvs-gui/`. The image is smoke-tested before it is pushed. Build steps, the Local-mode patch, the smoke checks, publishing and Binder constraints are in [`fvs-workspace-container.md`](fvs-workspace-container.md).
@@ -234,10 +143,17 @@ The caller runs `build-native-linux.yml` earlier in the same run, once per arch 
 
 ### Outputs
 
-Same as `build-container-linux.yml`: `image_ref` and `image_digest`. Multi-arch tagging works the same way, including the warning about untagged per-arch versions.
+| Output | Description |
+| --- | --- |
+| `image_ref` | `<image_name>:<image_tag>`. |
+| `image_digest` | Digest of the multi-arch manifest list; empty when `push: false`. |
+
+Each tag points at a manifest list, so `docker pull <image_name>:<tag>` picks the host's arch (`--platform linux/arm64` to choose). There are no per-arch tags. The per-arch images appear in GHCR as **untagged** versions: **do not delete them**, by hand or by a retention policy that prunes untagged versions, or every tag breaks.
 
 ### OCI labels
 
-The runtime image's labels (with `title` `fvs-workspace`), plus `org.vibrantplanet.fvs.interface-repo`, `interface-ref` and `interface-sha` for the R layer. `source` is the calling repository, so GHCR links the package to the caller and shows its README on the package page. `version` is `image_tag`, not the FVS source ref, which is in `org.vibrantplanet.fvs.source-ref`. fvs-build is still recorded in `revision` and the `fvs-build-*` labels.
+Standard labels: `source`, `revision` (fvs-build SHA), `version`, `created`, `title` (`fvs-workspace`), `description`, `licenses` (`MIT AND CC0-1.0 AND blessing AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later`: FVS, NVEL, `rFVS` and `fvsOL`, SQLite, the GCC runtime linked into the executables, and fvs-build; R, Python and system packages are in the image SBOM), `documentation`.
+
+`org.vibrantplanet.fvs.*` labels: `source-repo`, `source-ref`, `source-sha`, `fvs-build-repo`, `fvs-build-ref`, `fvs-build-sha`, `variants`, `gfortran-version`, `meson-version`, and `interface-repo`, `interface-ref` and `interface-sha` for the R layer. `source` is the calling repository, so GHCR links the package to the caller and shows its README on the package page. `version` is `image_tag`, not the FVS source ref, which is in `org.vibrantplanet.fvs.source-ref`. fvs-build is still recorded in `revision` and the `fvs-build-*` labels. Inspect with `docker inspect <image_ref> | jq '.[0].Config.Labels'`.
 
 To run it by hand: `gh workflow run dispatch-container-fvs-workspace.yml -f source_ref=2027.1.1 -f interface_ref=20261121 -f image_tag=2027.1.1 -f push=false`.

@@ -53,7 +53,7 @@ Two Local-mode behaviours are known and not fixed:
 
 ## Smoke test
 
-Unlike the runtime image, the workspace image is smoke-tested before it is pushed: several failure modes (packages not attaching, a copied `.so` not loadable in-image, an RSQLite incompatibility, a broken proxy path) only surface at runtime. `tools/ci/smoke_fvs_workspace.sh` runs against an already-built image after `docker buildx build --load` and before the GHCR push, so a failure blocks publication.
+The workspace image is smoke-tested before it is pushed: several failure modes (packages not attaching, a copied `.so` not loadable in-image, an RSQLite incompatibility, a broken proxy path) only surface at runtime. `tools/ci/smoke_fvs_workspace.sh` runs against an already-built image after `docker buildx build --load` and before the GHCR push, so a failure blocks publication.
 
 | Check | Catches |
 | --- | --- |
