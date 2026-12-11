@@ -1,47 +1,16 @@
 # fvs-build
 
-Builds and publishes the Forest Vegetation Simulator (FVS) from USDA Forest Service (and other compatible) sources: multi-arch Docker container images on GHCR, and reusable GitHub workflows that other repositories can call to produce Linux, Windows, and macOS binaries of FVS (executables and shared libraries) with provenance and SBOMs.
+Reusable GitHub workflows that build the Forest Vegetation Simulator (FVS) from USDA Forest Service (and other compatible) sources into Linux, Windows, and macOS binaries (executables and shared libraries), with provenance and SBOMs.
 
-## Use the FVS GUI and notebooks
+If you want to use FVS rather than build it, start with one of these:
 
-[fvs-workspace](https://github.com/Vibrant-Planet-Open-Science/fvs-workspace) is the place to start if you want to use FVS rather than build it. It runs JupyterLab with the FVS GUI and R and Python notebooks, in the cloud on Binder or on your own computer with Docker. fvs-build builds its image (`ghcr.io/vibrant-planet-open-science/fvs-workspace`); fvs-workspace publishes and versions it.
-
-## Run FVS on your machine using Docker
-
-The `ghcr.io/vibrant-planet-open-science/usfs-fvs` image holds the FVS executables and shared libraries alone (no GUI or `rFVS` or `fvs2py` wrappers included either). It is tagged by FVS release (e.g. `2027.1.0`), and `latest` points at the most recent. It is multi-arch (linux/amd64, linux/arm64), so it runs natively whether you're running Docker on Windows, Linux, or Mac.
-
-### Run FVS from the command line
-
-To run a keyfile in your current working directory with the `usfs-fvs` image, you do a volume mount of your working directory into the Docker container (`-v "$PWD:/data"`) and then call the FVS variant of your choice as a command line tool (`FVSak --keywordfile=mykeyfile.key`):
-
-```bash
-docker run --rm \
-  -v "$PWD:/data" \
-  ghcr.io/vibrant-planet-open-science/usfs-fvs:latest \
-  FVSak --keywordfile=mykeyfile.key
-```
-
-The `fvs-workspace` image carries the same executables. With it, add `-w /data` (its working directory is the GUI user's home) and `--user "$(id -u):$(id -g)"`, since it otherwise runs as uid 1000, which may not be able to write to your directory.
-
-The `usfs-fvs` image can also be used as a builder stage in your own Dockerfiles to extract any FVS binaries you need for your own containerized project:
-
-```dockerfile
-FROM ghcr.io/vibrant-planet-open-science/usfs-fvs:latest AS fvs
-FROM ubuntu:24.04
-COPY --from=fvs /usr/local/bin/FVSak /usr/local/bin/
-COPY --from=fvs /usr/local/lib/FVSak.so /usr/local/lib/
-RUN apt-get update && apt-get install -y libgfortran5 && rm -rf /var/lib/apt/lists/*
-```
-
-OCI provenance labels (`org.opencontainers.image.*` plus custom `org.vibrantplanet.fvs.*`) record the source repo, ref, SHA, toolchain versions, and variant set baked in. You can inspect these labels with:
-
-```bash
-docker inspect ghcr.io/vibrant-planet-open-science/usfs-fvs:2027.1.0 | jq '.[0].Config.Labels'
-```
+- [fvs-workspace](https://github.com/Vibrant-Planet-Open-Science/fvs-workspace): the FVS GUI and R and Python notebooks in JupyterLab, on Binder or with Docker.
+- [microfvs](https://github.com/Vibrant-Planet-Open-Science/microfvs): build and run FVS simulations from Python, on your own computer or through a web service.
+- [fvs2py](https://github.com/Vibrant-Planet-Open-Science/fvs2py): a Python wrapper of the FVS API, loading the shared libraries that [fvs-runtime](https://github.com/Vibrant-Planet-Open-Science/fvs-runtime) installs with `pip`.
 
 ## Variants
 
-All 24 FVS variants are addressable by their two-letter codes. The Docker images and default workflow builds include the 22 US variants only. In the table below, Canadian variants are marked with † because they don't currently build successfully from the official FVS repository (see [Known upstream issues](#known-upstream-issues-in-usdaforestserviceforestvegetationsimulator)).
+All 24 FVS variants are addressable by their two-letter codes. The workspace image and default workflow builds include the 22 US variants only. In the table below, Canadian variants are marked with † because they don't currently build successfully from the official FVS repository (see [Known upstream issues](#known-upstream-issues-in-usdaforestserviceforestvegetationsimulator)).
 
 | Code | Region |
 | --- | --- |
@@ -72,7 +41,7 @@ All 24 FVS variants are addressable by their two-letter codes. The Docker images
 
 ## Build FVS with reusable GitHub workflows
 
-Five reusable `workflow_call` workflows build the native binaries (one each for Linux, macOS and Windows), the runtime image (the binaries alone in a container), and the FVS workspace image (the FVS GUI, the executables, and the `rFVS` and `fvs2py` packages that load FVS through its shared libraries).
+Four reusable `workflow_call` workflows build the native binaries (one each for Linux, macOS and Windows) and the FVS workspace image (the FVS GUI, the executables, and the `rFVS` and `fvs2py` packages that load FVS through its shared libraries).
 
 ### Supported FVS versions
 
@@ -110,6 +79,6 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 - `meson.build`, `meson_options.txt` and `tools/parse_sourcelist.py`: the Meson build, which reads each variant's `bin/FVS<v>_sourceList.txt` from the FVS source tree and defines its executable and shared library.
 - `.github/workflows/`: the reusable `build-*.yml` workflows, their `dispatch-*.yml` drivers, PR CI and release-please.
 - `tools/ci/`: the scripts those workflows run, from resolving the variant list through configure, smoke tests, the FVS source's own regression tests and artifact checks to assembling the bundle and its provenance.
-- `docker/`: `Dockerfile.runtime` (`usfs-fvs`) and `Dockerfile.fvs-workspace`, with the workspace image's launch shim and proxy package under `docker/fvs-workspace/`.
+- `docker/`: `Dockerfile.fvs-workspace`, with the workspace image's launch shim and proxy package under `docker/fvs-workspace/`.
 - `docs/`: [`workflow-interface.md`](docs/workflow-interface.md) (the contract for callers), [`local-builds.md`](docs/local-builds.md) (running Meson by hand) and [`fvs-workspace-container.md`](docs/fvs-workspace-container.md) (maintainer notes for the workspace image).
 - `release-please-config.json`, `.release-please-manifest.json` and `.github/dependabot.yml`: releases (see [Releases](#releases)) and dependency updates.
